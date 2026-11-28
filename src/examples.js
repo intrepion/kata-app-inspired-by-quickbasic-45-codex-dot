@@ -1,5 +1,5 @@
 export const examples = [
-  { id: 'orbit', title: 'Orbit study', filename: 'ORBIT.BAS', tag: 'GRAPHICS', description: 'A little geometry goes a long way.', source: `' ORBIT STUDY · a small experiment in circles
+    { id: 'orbit', title: 'Orbit study', filename: 'ORBIT.BAS', tag: 'GRAPHICS', description: 'A little geometry goes a long way.', source: `' ORBIT STUDY · a small experiment in circles
 ' Run it, then change the radius or the colors.
 SCREEN 12
 CLS
@@ -31,7 +31,7 @@ CIRCLE (cx, cy), 8, 14
 
 PRINT "ORBIT STUDY / 12 circles / 640 x 480"
 END` },
-  { id: 'hello', title: 'Hello, world', filename: 'HELLO.BAS', tag: 'START HERE', description: 'Strings, input, and a first conversation.', source: `' Your first little program
+    { id: 'hello', title: 'Hello, world', filename: 'HELLO.BAS', tag: 'START HERE', description: 'Strings, input, and a first conversation.', source: `' Your first little program
 CLS
 PRINT "Hello from Bytewell."
 PRINT
@@ -42,7 +42,7 @@ FOR i = 1 TO 5
   PRINT i; " squared is "; i ^ 2
 NEXT i
 END` },
-  { id: 'fibonacci', title: 'Fibonacci steps', filename: 'FIBONACCI.BAS', tag: 'LOOPS + WATCH', description: 'Step through a familiar sequence.', source: `' Press F8 to step. Watch a, b, and nextValue.
+    { id: 'fibonacci', title: 'Fibonacci steps', filename: 'FIBONACCI.BAS', tag: 'LOOPS + WATCH', description: 'Step through a familiar sequence.', source: `' Press F8 to step. Watch a, b, and nextValue.
 CLS
 PRINT "A sequence, one step at a time"
 PRINT "------------------------------"
@@ -57,7 +57,7 @@ NEXT i
 PRINT
 PRINT "Try: PRINT a + b in Immediate."
 END` },
-  { id: 'guess', title: 'Guess the number', filename: 'GUESS.BAS', tag: 'INPUT + BRANCH', description: 'A complete, tiny guessing game.', source: `' INPUT pauses without freezing the editor.
+    { id: 'guess', title: 'Guess the number', filename: 'GUESS.BAS', tag: 'INPUT + BRANCH', description: 'A complete, tiny guessing game.', source: `' INPUT pauses without freezing the editor.
 CLS
 secret = INT(RND * 20) + 1
 guess = 0
@@ -71,7 +71,7 @@ WHILE guess <> secret
 WEND
 PRINT "You found it in "; tries; " guesses!"
 END` },
-  { id: 'blocks', title: 'Color blocks', filename: 'BLOCKS.BAS', tag: 'PALETTE', description: 'Meet the sixteen-color drawing palette.', source: `' A playful 16-color test card
+    { id: 'blocks', title: 'Color blocks', filename: 'BLOCKS.BAS', tag: 'PALETTE', description: 'Meet the sixteen-color drawing palette.', source: `' A playful 16-color test card
 SCREEN 12
 CLS
 FOR c = 0 TO 15
