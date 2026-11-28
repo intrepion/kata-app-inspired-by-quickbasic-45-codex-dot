@@ -88,3 +88,7 @@ The one current draft is saved in browser localStorage under `bytewell-draft-v1`
 - `docs/screenshots/`: actual localhost browser captures.
 
 MIT licensed. QuickBASIC is a Microsoft trademark; Bytewell is independent and unaffiliated.
+
+## TypeScript source
+
+Run `npm ci`, `npm run typecheck` and `npm run compile`. Commit the TypeScript with the emitted browser modules at their existing URLs. The static Pages build still uses `npm run build`.
