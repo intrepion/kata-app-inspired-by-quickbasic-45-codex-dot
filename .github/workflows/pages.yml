@@ -24,6 +24,13 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build
+      - name: Report authored interpreter and browser coverage
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: |
+          npm --prefix .github/coverage ci --ignore-scripts --no-audit --no-fund
+          node .github/coverage/node_modules/playwright/cli.js install --with-deps --only-shell chromium
+          node .github/coverage/report.cjs
       - uses: actions/configure-pages@v5.0.0
         if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v3.0.1
