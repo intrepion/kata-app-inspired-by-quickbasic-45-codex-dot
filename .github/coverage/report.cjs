@@ -25,7 +25,7 @@ const merge=C.createCoverageMap({});
 const combine=raw=>{for(const [filename,value] of Object.entries(raw)){A.ok(sourceFiles.includes(filename));for(const k of ['statementMap','fnMap','branchMap'])A.deepEqual(JSON.parse(JSON.stringify(value[k])),JSON.parse(JSON.stringify(layouts[filename][k])));}merge.merge(raw);};
 put('coverage-model.cjs','process.on("exit", () => require("node:fs").writeFileSync('+JSON.stringify(nodeReport)+', JSON.stringify(globalThis.__bytewellCoverage__)));');
 const modelLog=cp.execFileSync(process.execPath,['--require','./coverage-model.cjs','./tests/basic.test.mjs'],{cwd:stage,encoding:'utf8'});
-A.match(modelLog,/ pass 32\b/); fs.writeFileSync(path.join(qa,'instrumented-model-results.txt'),modelLog);
+A.match(modelLog,/ pass 36\b/); fs.writeFileSync(path.join(qa,'instrumented-model-results.txt'),modelLog);
 combine(JSON.parse(fs.readFileSync(nodeReport,'utf8')));
 put('coverage-server.cjs',[
  'const fs=require("node:fs"), http=require("node:http");',
@@ -89,7 +89,7 @@ A.deepEqual(merge.files().sort(),sourceFiles.sort());
 const full=merge.getCoverageSummary().toJSON(), files={};
 for(const name of sourceFiles){const f=merge.fileCoverageFor(name);files[name]=f.toSummary().toJSON();}
 A.ok(files['scripts/server.mjs'].branches.covered>0&&files['src/app.ts'].lines.covered>0);
-console.log(JSON.stringify({head,browser:browser.version(),scope:'full authored app, interpreter, examples, and local HTTP server; generated JS, test harnesses and packaging commands excluded',metrics:full,files,nodeTests:32,browserChecks,serverChecks:['actual loopback server startup', 'root directory index and manifest MIME', '404 response', 'mobile viewport no horizontal overflow']},null,2));
+console.log(JSON.stringify({head,browser:browser.version(),scope:'full authored app, interpreter, examples, and local HTTP server; generated JS, test harnesses and packaging commands excluded',metrics:full,files,nodeTests:36,browserChecks,serverChecks:['actual loopback server startup', 'root directory index and manifest MIME', '404 response', 'mobile viewport no horizontal overflow']},null,2));
 }finally{await browser?.close();server.kill();}
 } finally { fs.rmSync(qa,{recursive:true,force:true}); }
 })().catch(e=>{console.error(e);process.exitCode=1;});

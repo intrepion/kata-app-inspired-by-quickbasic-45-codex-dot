@@ -35,3 +35,56 @@ test('expressions and strings have limits', () => { assert.throws(() => expressi
 test('output, source, and variable limits', () => { assert.throws(() => run('FOR i=1 TO 10000\nPRINT "123456789"\nNEXT'), /Output limit/); assert.throws(() => compile('x'.repeat(LIMITS.source + 1)), /200,000/); assert.throws(() => run(Array.from({length:257},(_,i)=>`v${i}=1`).join('\n')), /Variable limit/); });
 test('all bundled examples compile; noninteractive examples finish', () => { for (const example of examples) { compile(example.source); const m = run(example.source); assert.ok(['done', 'waiting'].includes(m.status)); } });
 test('orbit demo executes its intended circles', () => { const draws = []; const m = run(examples[0].source, { hooks: { draw: e => draws.push(e) } }); assert.equal(draws.filter(x => x.type === 'circle').length, 26); assert.match(m.output, /ORBIT STUDY/); });
+test('BASIC numeric and string conversions preserve compatibility defaults', () => {
+  assert.equal(expression('SIN(0) + +2 OR 4'), 6);
+  assert.equal(expression('12 / 3 - 1'), 3);
+  assert.equal(expression('STR$(2)'), ' 2');
+  assert.equal(expression('STR$(-2)'), '-2');
+  assert.equal(expression('VAL("not numeric")'), 0);
+  assert.equal(expression('MID$("abcdef", 3)'), 'cdef');
+  assert.equal(expression('RND() + RND', null, () => 0.25), 0.5);
+});
+test('string built-ins reject invalid ranges and mismatched values', () => {
+  for (const [source, message] of [
+    ['CHR$(-1)', /0 to 255/],
+    ['CHR$(256)', /0 to 255/],
+    ['ASC("")', /empty string/],
+    ['RIGHT$("abc", -1)', /negative/],
+    ['MID$("abc", 0)', /positive start/],
+    ['MID$("abc", 1, -1)', /nonnegative length/],
+    ['MID$("abc")', /2–3/],
+    ['"a" = 1', /Cannot compare/],
+    ['2 MOD 0', /zero/],
+    ['2 +', /Incomplete/],
+  ]) assert.throws(() => expression(source), message);
+});
+test('graphics use the current palette and notify rendering and clear hooks', () => {
+  const screens = [], colors = [], drawings = [], printed = [];
+  let clears = 0;
+  const m = run('SCREEN 12\nCOLOR 4, 2\nLINE (1,2)-(3,4)\nCIRCLE (5,6), 3\nPRINT -2\nCLS\nSCREEN 0', {
+    hooks: { screen: mode => screens.push(mode), color: (...values) => colors.push(values),
+      draw: event => drawings.push(event), print: text => printed.push(text), clear: () => clears++ },
+  });
+  assert.deepEqual(screens, [12, 0]);
+  assert.deepEqual(colors, [[4, 2]]);
+  assert.deepEqual(drawings, [
+    { type: 'line', from: [1, 2], to: [3, 4], color: 4, shape: '' },
+    { type: 'circle', point: [5, 6], radius: 3, color: 4 },
+  ]);
+  assert.match(printed.join(''), /^-2/);
+  assert.equal(clears, 1);
+  assert.equal(m.output, '');
+});
+test('bad drawing arguments and inactive control flow report physical lines', () => {
+  for (const [source, line, message] of [
+    ['RETURN', 1, /without GOSUB/],
+    ['GOTO skip\nFOR x=1 TO 2\nskip:\nNEXT', 4, /active FOR/],
+    ['SCREEN 12\nCOLOR 1,2,3', 2, /optional background/],
+    ['SCREEN 12\nPSET (3)', 2, /two coordinates/],
+    ['SCREEN 12\nPSET (100001,0)', 2, /safe range/],
+    ['SCREEN 12\nPSET (1,2), 1.5', 2, /integer/],
+    ['SCREEN 12\nLINE (1,2)-(3,4), 1, Q', 2, /B or BF/],
+    ['SCREEN 12\nCIRCLE (1,2), -1', 2, /Radius/],
+    ['SCREEN 12\nCIRCLE (1,2), 100001', 2, /Radius/],
+  ]) assert.throws(() => run(source), error => error.line === line && message.test(error.message));
+});
