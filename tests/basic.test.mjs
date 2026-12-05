@@ -88,3 +88,16 @@ test('bad drawing arguments and inactive control flow report physical lines', ()
     ['SCREEN 12\nCIRCLE (1,2), 100001', 2, /Radius/],
   ]) assert.throws(() => run(source), error => error.line === line && message.test(error.message));
 });
+
+test('structured BASIC compile diagnostics retain the physical line', () => {
+  for (const [source, line, message] of [
+    ['10 PRINT 1\n10 PRINT 2', 2, /Duplicate label 10/],
+    ['loop:\nPRINT 1\nLOOP:', 3, /Duplicate label LOOP/],
+    ['PRINT 1\nIF 1 THEN GOTO absent', 2, /Unknown label ABSENT/],
+    ['PRINT 1\nIF 1 THEN INPUT n', 2, /outside inline IF/],
+    ['FOR i = 1 TO 2\nNEXT j', 2, /NEXT must name I/],
+    ['IF 1 THEN\nELSE\nELSE\nEND IF', 3, /ELSE without matching IF/],
+    ['PRINT 1\nWHILE 1\nPRINT 2', 2, /Unclosed WHILE block/],
+  ]) assert.throws(() => compile(source), error => error.line === line && message.test(error.message));
+  assert.equal(run('IF 1 THEN GOTO target\nPRINT "skipped"\ntarget:\nPRINT "arrived"').output, 'arrived\n');
+});
