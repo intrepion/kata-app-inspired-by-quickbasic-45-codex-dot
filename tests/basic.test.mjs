@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { expression, compile, Machine, LIMITS } from '../src/basic.js';
+import { expression, compile, formatValue, Machine, LIMITS } from '../src/basic.js';
 import { examples } from '../src/examples.js';
 function run(source, opts = {}) { const m = new Machine(source, opts.hooks || {}, opts); let status; do { status = m.step(); } while (status === 'ready'); return m; }
 test('arithmetic and exponent/unary precedence', () => { assert.equal(expression('2 + 3 * 4'), 14); assert.equal(expression('-2 ^ 2'), -4); assert.equal(expression('2 ^ 3 ^ 2'), 512); assert.equal(expression('7 \\ 2'), 3); assert.equal(expression('7 MOD 3'), 1); });
@@ -100,4 +100,69 @@ test('structured BASIC compile diagnostics retain the physical line', () => {
     ['PRINT 1\nWHILE 1\nPRINT 2', 2, /Unclosed WHILE block/],
   ]) assert.throws(() => compile(source), error => error.line === line && message.test(error.message));
   assert.equal(run('IF 1 THEN GOTO target\nPRINT "skipped"\ntarget:\nPRINT "arrived"').output, 'arrived\n');
+});
+
+test('malformed expressions report their specific lexical and parser errors',()=>{
+  for(const [source,reason] of [
+    ['',/Expected an expression/], ['1'.repeat(LIMITS.line+1),/too long/],
+    ['RIGHT$("abc",2)',null], ['(1',/Expected “\)”/], ['ABS(1',/after function arguments/],
+    ['1 + )',/Expected a number, string or variable/], ['1 2',/Unexpected token/],
+    ['RIGHT$("abc",-1)',/Length cannot be negative/],
+  ]) {
+    if(reason)assert.throws(()=>expression(source),reason,source.length<30?source:'oversized source');
+    else assert.equal(expression(source),'bc');
+  }
+});
+
+test('BASIC parses quoted delimiters and numeric inline jumps without losing text',()=>{
+  assert.equal(run('PRINT "She said ""go;now""" \' comment').output,'She said "go;now"\n');
+  assert.equal(run('IF LEN("a""b") = 3 THEN 30 ELSE 40\n20 END\n30 PRINT "yes"\n35 END\n40 PRINT "no"').output,'yes\n');
+  assert.equal(run('IF 1 THEN PRINT "done"').output,'done\n');
+});
+
+test('compile rejects incomplete statements and oversized source lines',()=>{
+  for(const [source,reason] of [
+    ['IF 1',/IF needs THEN/], ['IF 1 THEN IF 1 THEN PRINT 1',/Nested inline IF/],
+    ['FOR i=1',/FOR needs TO/], ['INPUT "?"; n; z',/one variable/], ['INPUT a(0)',/scalar variable/],
+    ['LINE (0,0)(1,1)',/LINE needs/], ['LINE (0,0)-0,1',/parentheses/],
+    ['LINE (0,0)-(1,1) 7',/comma before/], ['PSET (0,0) 7',/comma after/],
+    ['CIRCLE (0,0)',/comma after/], ['PSET (1,2',/Unclosed coordinate/],
+    ['\n'.repeat(LIMITS.lines),/5,000 lines/], [' '.repeat(LIMITS.line+1),/2,048 characters/],
+  ])assert.throws(()=>compile(source),reason);
+});
+
+test('graphics expressions accept quoted coordinates and enforce drawing limits',()=>{
+  const events=[];
+  const m=run('SCREEN 12\nCOLOR 7\nPSET (VAL("1"""), LEN("abc"))\nLINE (0,0)-(2,2)\nCIRCLE (2,2), 1',{hooks:{draw:e=>events.push(e)}});
+  assert.equal(m.status,'done');
+  assert.deepEqual(events.map(e=>e.color),[7,7,7]);
+  assert.deepEqual(events[0].point,[1,3]);
+  assert.equal(events[1].shape,'');
+  for(const [source,reason] of [
+    ['COLOR 1,2,3',/optional background/], ['LINE (0,0)-(1,1), 7,B,0',/optional B or BF/],
+    ['CIRCLE (1,2),3,4,5',/optional color/],
+    ['FOR i=1 TO 10001\nPSET (0,0)\nNEXT',/Drawing limit/],
+  ]) assert.throws(()=>run('SCREEN 12\n'+source),reason);
+});
+
+test('end, failed execution and pending input keep settled machine states',()=>{
+  const done=new Machine('END');
+  assert.equal(done.step(),'done');assert.equal(done.step(),'done');
+  assert.throws(()=>done.provideInput('5'),/not waiting/);
+  const failed=new Machine('PRINT 1/0');
+  assert.throws(()=>failed.step(),/Division by zero/);
+  assert.equal(failed.step(),'error');
+  const waiting=new Machine('INPUT n\nEND');
+  assert.equal(waiting.step(),'waiting');assert.equal(waiting.step(),'waiting');
+  const empty=new Machine('');
+  assert.equal(empty.step(),'done');
+  assert.equal(empty.steps,0);
+});
+
+test('inline no-op preserves output, and invalid instructions get a diagnostic',()=>{
+  assert.equal(run('IF 0 THEN PRINT "skip"\nPRINT "keep"').output,'keep\n');
+  assert.throws(()=>run('IF THEN PRINT "skip"'),/Expected an expression/);
+  const machine=new Machine('END');
+  assert.throws(()=>machine.execute({op:'UNKNOWN'}),/Unsupported instruction UNKNOWN/);
+  assert.equal(formatValue('label'),'label');
 });

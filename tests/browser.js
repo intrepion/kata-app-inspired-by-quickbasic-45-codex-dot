@@ -68,6 +68,79 @@ try {
   assert($('input-form').hidden && !$('run').disabled && $('output').textContent === '', 'Reset cancels pending INPUT and clears output');
   await example('Color blocks'); click('run'); await finish(); assert(!$('canvas').hidden, 'Repeated example switching and graphics execution work');
   await example('Orbit study'); click('run'); await finish();
+  const key = (target, key, options={}) => target.dispatchEvent(new w.KeyboardEvent('keydown', {key,bubbles:true,cancelable:true,...options}));
+  await source('SCREEN 12\nCOLOR 12,1\nPSET (10,10)\nPAUSE_LABEL:\nSCREEN 0\nEND');
+  key(d,'F8');
+  assert(!$('canvas').hidden,'F8 steps directly into graphics mode');
+  key(d,'F8');key(d,'F8');
+  const point=$('canvas').getContext('2d').getImageData(10,10,1,1).data;
+  assert(point[0]>point[2],'PSET uses the selected foreground color on a real canvas');
+  key(d,'F5');await finish();
+  assert($('canvas').hidden && $('mode').textContent==='TEXT MODE','SCREEN 0 returns to text mode');
+  await source('again:\nGOTO again');
+  key(d,'F5');key(d,'Escape');
+  assert($('status').textContent.startsWith('Paused'),'Escape cancels an outstanding run');
+  key(d,'Escape');
+  assert($('status').textContent.startsWith('Paused'),'Escape does nothing when already paused');
+  await source('INPUT n');key(d,'F5');await wait(() => !$('input-form').hidden);
+  key(d,'F8');
+  assert(!$('input-form').hidden && $('steps').textContent.includes('1 STATEMENTS'),'F8 cannot step through pending input');
+  click('reset');
+  await source('GOTO far\n'+Array.from({length:80},(_,i)=>`REM filler ${i}`).join('\n')+'\nfar:\nPRINT 4');
+  $('editor').scrollTop=0;key(d,'F8');
+  assert($('editor').scrollTop>0,'Stepping to an offscreen statement scrolls the editor to it');
+  await source('again:\nGOTO again');key(d,'F5');key(d,'Escape');
+  click('guide');key(d,'F8');
+  assert($('status').textContent.startsWith('Paused'),'Open dialogs block execution shortcuts');
+  click('close-guide');
+  await source('PRINT 2');$('editor').setSelectionRange(0,0);
+  key($('editor'),'Tab');key($('editor'),'a');
+  assert($('editor').value==='  PRINT 2','Tab inserts two spaces without applying ordinary keys');
+  key(d,'s',{metaKey:true});
+  assert($('save-state').textContent==='SAVED ON DEVICE','Meta+S saves the draft');
+  click('reset');
+  fill('immediate','');$('immediate-form').requestSubmit();
+  fill('immediate','COLOR 3');$('immediate-form').requestSubmit();
+  assert($('status').textContent.startsWith('Immediate executed'),'Immediate creates a machine before the first run');
+  fill('immediate','STOP');$('immediate-form').requestSubmit();
+  assert($('status').textContent.startsWith('Immediate:'),'Immediate reports unsupported statements');
+  $('input-form').dispatchEvent(new w.Event('submit',{cancelable:true}));
+  assert($('input-form').hidden,'A stale input submit cannot restart a nonwaiting machine');
+  for(const invalid of ['X'.repeat(200001),'\n'.repeat(5000),'X'.repeat(2049)]){
+   fill('editor',invalid);
+   assert($('editor').value==='  PRINT 2' && $('status').textContent.includes('safety limit'),'Oversized edits preserve the last valid source');
+  }
+  async function importText(contents,cue){
+   const data=new w.DataTransfer();
+   data.items.add(new w.File([contents],'CHECK.BAS',{type:'text/plain'}));
+   $('file').files=data.files;
+   $('file').dispatchEvent(new w.Event('change'));
+   await wait(()=>$('status').textContent.includes(cue));
+   assert($('editor').value==='  PRINT 2','Rejected imports preserve the source');
+  }
+  const noFiles=new w.DataTransfer();$('file').files=noFiles.files;
+  $('file').dispatchEvent(new w.Event('change'));
+  await importText('X'.repeat(200001),'File is too large');
+  await importText('x\0','not valid plain UTF-8');
+  await importText('x\uFFFD','not valid plain UTF-8');
+  await importText('\n'.repeat(5000),'Source exceeds');
+  await importText('X'.repeat(2049),'Source exceeds');
+  fill('filename','');
+  let unnamed;const oldClick=w.HTMLAnchorElement.prototype.click;
+  w.HTMLAnchorElement.prototype.click=function(){unnamed=this.download;};
+  try{click('export');}finally{w.HTMLAnchorElement.prototype.click=oldClick;}
+  assert(unnamed==='UNTITLED.bas','Unnamed export uses a portable fallback filename');
+  const oldSet=w.Storage.prototype.setItem;
+  w.Storage.prototype.setItem=function(){throw new w.DOMException('fixture quota','QuotaExceededError');};
+  try{
+   await source('PRINT 3');
+   assert($('save-state').textContent==='NOT SAVED','A quota failure marks the edited draft as unsaved');
+   const leave=new w.Event('beforeunload',{cancelable:true});w.dispatchEvent(leave);
+   assert(leave.defaultPrevented,'An unsaved edit warns before navigation');
+  }finally{w.Storage.prototype.setItem=oldSet;}
+  click('save');
+  const leave=new w.Event('beforeunload',{cancelable:true});w.dispatchEvent(leave);
+  assert(!leave.defaultPrevented,'Successful save clears the navigation warning');
 } catch (error) { assert(false, error.stack || error.message); }
 finally {
   if (backup === null) localStorage.removeItem('bytewell-draft-v1'); else localStorage.setItem('bytewell-draft-v1', backup);
