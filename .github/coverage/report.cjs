@@ -3,6 +3,7 @@ const os=require('node:os');
 const A=require('node:assert/strict'), fs=require('node:fs'), path=require('node:path'), cp=require('node:child_process'), http=require('node:http');
 const ts=require('typescript'), {createInstrumenter}=require('istanbul-lib-instrument'), C=require('istanbul-lib-coverage'), {chromium}=require('playwright');
 (async()=>{
+process.chdir(path.resolve(__dirname,'../..'));
 const head=cp.execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim();
 const qa=fs.mkdtempSync(path.join(os.tmpdir(),'bytewell-report-'));
 try {
@@ -20,22 +21,23 @@ for(const filename of sourceFiles){
  }
  put(filename.replace(/\.ts$/,'.js'),body);
 }
-for(const file of ['package.json','index.html','styles.css','favicon.svg','app.json','tests/basic.test.mjs','tests/browser.html','tests/browser.js','tests/responsive.html'])put(file,fs.readFileSync(file));
+for(const file of ['package.json','index.html','styles.css','favicon.svg','app.json','LICENSE','tests/basic.test.mjs','tests/browser.html','tests/browser.js','tests/responsive.html'])put(file,fs.readFileSync(file));
 const merge=C.createCoverageMap({});
 const combine=raw=>{for(const [filename,value] of Object.entries(raw)){A.ok(sourceFiles.includes(filename));for(const k of ['statementMap','fnMap','branchMap'])A.deepEqual(JSON.parse(JSON.stringify(value[k])),JSON.parse(JSON.stringify(layouts[filename][k])));}merge.merge(raw);};
 put('coverage-model.cjs','process.on("exit", () => require("node:fs").writeFileSync('+JSON.stringify(nodeReport)+', JSON.stringify(globalThis.__bytewellCoverage__)));');
 const modelLog=cp.execFileSync(process.execPath,['--require','./coverage-model.cjs','./tests/basic.test.mjs'],{cwd:stage,encoding:'utf8'});
-A.match(modelLog,/ pass 37\b/); fs.writeFileSync(path.join(qa,'instrumented-model-results.txt'),modelLog);
+const passed=Number(/ pass (\d+)\b/.exec(modelLog)?.[1]); A.ok(passed>=37,'Expected all model regressions to execute'); fs.writeFileSync(path.join(qa,'instrumented-model-results.txt'),modelLog);
 combine(JSON.parse(fs.readFileSync(nodeReport,'utf8')));
 put('coverage-server.cjs',[
  'const fs=require("node:fs"), http=require("node:http");',
  'const listen=http.Server.prototype.listen;',
- 'http.Server.prototype.listen=function (...args) { this.once("listening",()=>process.send({port:this.address().port})); return listen.apply(this,args); };',
+ 'http.Server.prototype.listen=function (port,host,callback) { this.once("listening",()=>process.send({port:this.address().port,requested:[port,host]})); return listen.call(this,0,"127.0.0.1",callback); };',
  'process.on("message", message=>{',
  ' if(message==="coverage") { fs.writeFileSync('+JSON.stringify(report)+',JSON.stringify(globalThis.__bytewellCoverage__)); process.send({saved:true}); }',
  '});'
 ].join('\n'));
-const server=cp.fork('scripts/server.mjs',['--port','0','--host','127.0.0.1'],{cwd:stage,execArgv:['--require','./coverage-server.cjs'],stdio:['ignore','pipe','pipe','ipc']});
+const fork=args=>cp.fork('scripts/server.mjs',args,{cwd:stage,execArgv:['--require','./coverage-server.cjs'],stdio:['ignore','pipe','pipe','ipc']});
+let server=fork(['--port','0','--host','127.0.0.1']);
 let browser, errors=[];
 const serverMessage=predicate=>new Promise((resolve,reject)=>{
  const timeout=setTimeout(()=>{clean();reject(new Error('No server receipt'));},8000);
@@ -45,13 +47,13 @@ const serverMessage=predicate=>new Promise((resolve,reject)=>{
  server.on('message',message);server.on('exit',fail);
 });
 try{
-const {port}=await serverMessage(m=>m.port);
+const {port,requested}=await serverMessage(m=>m.port); A.deepEqual(requested,[0,'127.0.0.1']);
 const url='http://127.0.0.1:'+port;
 const root=await fetch(url+'/'); A.equal(root.status,200);A.match(root.headers.get('content-type'),/text\/html/);
 const manifest=await fetch(url+'/app.json');A.equal(manifest.status,200);A.match(manifest.headers.get('content-type'),/application\/json/);
 const notFound=await fetch(url+'/not-a-bytewell-file');A.equal(notFound.status,404);A.match(await notFound.text(),/Not found/);
-const other=await fetch(url+'/package.json');A.equal(other.status,200);
-browser=await chromium.launch();
+const other=await fetch(url+'/LICENSE');A.equal(other.status,200);A.equal(other.headers.get('content-type'),'application/octet-stream');A.match(await other.text(),/MIT License/);
+browser=await chromium.launch({args:['--mute-audio']});
 const page=await browser.newPage({viewport:{width:1200,height:930}});
 page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/*',route=>route.request().url().startsWith(url+'/')?route.continue():route.abort());
@@ -67,8 +69,8 @@ await page.addInitScript(()=>{
 A.equal((await page.goto(url+'/tests/browser.html')).status(),200);
 await page.waitForFunction(()=>document.querySelector('#summary').textContent.includes('regression complete'),{},{timeout:35000});
 const summary=await page.locator('#summary').innerText();
-A.match(summary,/\d+ passed, 0 failed/);
 const browserChecks=await page.locator('#results li').allTextContents();
+A.match(summary,/\d+ passed, 0 failed/,browserChecks.filter(x=>x.startsWith('FAIL')).join('\n'));
 const stored=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('bytewell-coverage')||'[]'));
 A.ok(stored.length>=1,'The pre-reload app coverage must be retained');
 for(const item of stored)combine(item);
@@ -85,11 +87,18 @@ combine(await mobile.evaluate(()=>window.__bytewellCoverage__));
 A.deepEqual(errors,[]);
 const got=serverMessage(m=>m.saved);server.send('coverage');await got;
 combine(JSON.parse(fs.readFileSync(report,'utf8')));
+const closed=new Promise(resolve=>server.once('exit',resolve));server.kill();await closed;
+server=fork([]);
+const defaults=await serverMessage(m=>m.port);
+A.deepEqual(defaults.requested,[4173,'127.0.0.1']);
+const defaultReport=serverMessage(m=>m.saved);server.send('coverage');await defaultReport;
+combine(JSON.parse(fs.readFileSync(report,'utf8')));
 A.deepEqual(merge.files().sort(),sourceFiles.sort());
 const full=merge.getCoverageSummary().toJSON(), files={};
 for(const name of sourceFiles){const f=merge.fileCoverageFor(name);files[name]=f.toSummary().toJSON();}
 A.ok(files['scripts/server.mjs'].branches.covered>0&&files['src/app.ts'].lines.covered>0);
-console.log(JSON.stringify({head,browser:browser.version(),scope:'full authored app, interpreter, examples, and local HTTP server; generated JS, test harnesses and packaging commands excluded',metrics:full,files,nodeTests:37,browserChecks,serverChecks:['actual loopback server startup', 'root directory index and manifest MIME', '404 response', 'mobile viewport no horizontal overflow']},null,2));
+if(process.argv[2])fs.writeFileSync(path.resolve(process.argv[2]),JSON.stringify(merge.toJSON()));
+console.log(JSON.stringify({head,browser:browser.version(),scope:'full authored app, interpreter, examples, and local HTTP server; generated JS, test harnesses and packaging commands excluded',metrics:full,files,nodeTests:passed,browserChecks,serverChecks:['actual loopback startup with explicit and default address options', 'root directory index and manifest MIME', '404 response', 'mobile viewport no horizontal overflow']},null,2));
 }finally{await browser?.close();server.kill();}
 } finally { fs.rmSync(qa,{recursive:true,force:true}); }
 })().catch(e=>{console.error(e);process.exitCode=1;});
